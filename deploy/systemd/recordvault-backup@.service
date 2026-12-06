@@ -1,0 +1,11 @@
+[Unit]
+Description=Encrypted RecordVault backup for tenant %i
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/recordvault/%i/backup-recordvault.sh %i
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6

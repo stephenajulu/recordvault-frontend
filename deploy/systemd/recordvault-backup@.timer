@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily encrypted RecordVault backup schedule for tenant %i
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=15m
+Persistent=true
+Unit=recordvault-backup@%i.service
+
+[Install]
+WantedBy=timers.target

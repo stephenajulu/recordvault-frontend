@@ -64,15 +64,23 @@ npm run dev
 
 Vite proxies `/api/` to `VITE_PAPERLESS_URL`, strips ambient `localhost` session cookies, and aligns `Origin`/`Referer` so stateless DRF `Token` authentication (`POST /api/token/`) works without Django CSRF origin errors. All API requests send `Accept: application/json; version=10`.
 
-### 3. Docker Compose Stack
+### 3. Local Docker Compose Stack
 
-For a full local stack (frontend on port `8080`, plus Paperless-ngx, Gotenberg, Tika, PostgreSQL 16, and Redis 7):
+For a local development/staging stack (frontend on port `8080`, plus Paperless-ngx, Gotenberg, Tika, PostgreSQL 16, and Redis 7):
 
 ```bash
 docker compose up -d --build
 ```
 
-Before production use, replace the placeholder `POSTGRES_PASSWORD`, `PAPERLESS_DBPASS`, and `PAPERLESS_SECRET_KEY` values in `docker-compose.yml` and place a TLS-terminating reverse proxy in front of port `80`.
+### 4. Production Client Deployment (`deploy/`)
+
+Container images are published to GitHub Container Registry (`ghcr.io/stephenajulu/recordvault-frontend`) by `.github/workflows/publish-ghcr.yml`.
+
+For isolated single-tenant client servers (RecordVault VPS, Kenyan data centers, on-premise Linux hosts, or global cloud), use the automated provisioning bundle in [deploy/README.md](deploy/README.md):
+
+- [deploy/compose.prod.yml](deploy/compose.prod.yml) — Caddy TLS proxy + frontend + Paperless-ngx + Gotenberg + Tika + Postgres + Redis
+- [deploy/install-recordvault.sh](deploy/install-recordvault.sh) — One-command installer (`letsencrypt`, `internal`, or `external` tunnel TLS, auto-generated secrets, `Reference ID` seeding, UFW rules, and systemd backup setup)
+- [deploy/backup-recordvault.sh](deploy/backup-recordvault.sh) — Encrypted daily `restic` snapshots (`pg_dump` + `document_exporter` + Nginx `audit.log` + Paperless volumes) via `deploy/systemd/recordvault-backup@.timer`
 
 ## Runtime White-Label Configuration
 
