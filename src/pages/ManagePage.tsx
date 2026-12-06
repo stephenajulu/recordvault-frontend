@@ -24,6 +24,11 @@ import {
   fetchTrashedDocuments,
   runTrashAction,
 } from '../api/endpoints/documents';
+import { useAuth } from '../state/authStore';
+import {
+  canAccessManageTab,
+  type ManageTab,
+} from '../utils/permissions';
 import { useTaxonomies } from '../hooks/useTaxonomies';
 import { CustomFieldsPanel } from '../components/manage/CustomFieldsPanel';
 import {
@@ -32,15 +37,6 @@ import {
 } from '../components/manage/MatchingTaxonomyPanel';
 import { SavedViewsPanel } from '../components/manage/SavedViewsPanel';
 import { TrashPanel } from '../components/manage/TrashPanel';
-
-type ManageTab =
-  | 'tags'
-  | 'correspondents'
-  | 'types'
-  | 'paths'
-  | 'fields'
-  | 'views'
-  | 'trash';
 
 const TABS: Array<{ key: ManageTab; label: string }> = [
   { key: 'tags', label: 'Tags' },
@@ -53,25 +49,27 @@ const TABS: Array<{ key: ManageTab; label: string }> = [
 ];
 
 export function ManagePage() {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
+  const visibleTabs = TABS.filter((tab) => canAccessManageTab(user, tab.key));
   const rawTab = searchParams.get('tab') as ManageTab | null;
-  const activeTab: ManageTab = TABS.some((t) => t.key === rawTab)
+  const activeTab: ManageTab = visibleTabs.some((t) => t.key === rawTab)
     ? (rawTab as ManageTab)
-    : 'tags';
+    : (visibleTabs[0]?.key ?? 'tags');
 
   const taxonomies = useTaxonomies();
 
   const savedViewsQuery = useQuery({
     queryKey: ['saved_views'],
     queryFn: ({ signal }) => fetchSavedViews(signal),
-    enabled: activeTab === 'views',
+    enabled: activeTab === 'views' && canAccessManageTab(user, 'views'),
   });
 
   const trashQuery = useQuery({
     queryKey: ['trash'],
     queryFn: ({ signal }) => fetchTrashedDocuments(1, 50, signal),
-    enabled: activeTab === 'trash',
+    enabled: activeTab === 'trash' && canAccessManageTab(user, 'trash'),
   });
 
   const trashMut = useMutation({
@@ -260,7 +258,7 @@ export function ManagePage() {
         aria-label="Management categories"
         className="mb-6 flex overflow-x-auto border-b border-border"
       >
-        {TABS.map((tab) => {
+        {visibleTabs.map((tab) => {
           const selected = activeTab === tab.key;
           return (
             <button

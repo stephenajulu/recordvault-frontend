@@ -12,21 +12,42 @@ import {
   X,
 } from 'lucide-react';
 import { runtimeConfig } from '../../config/runtime';
-import { useAuth } from '../../state/authStore';
+import { useAuth, type AuthUser } from '../../state/authStore';
+import {
+  canAccessAdmin,
+  canAccessManage,
+  canUpload,
+} from '../../utils/permissions';
 import { ThemeToggle } from '../ui/ThemeToggle';
 
-const NAV_ITEMS = [
+const NAV_ITEMS: ReadonlyArray<{
+  to: string;
+  label: string;
+  icon: typeof Search;
+  end: boolean;
+  canAccess?: (user: AuthUser | null) => boolean;
+}> = [
   { to: '/', label: 'Search / Archive', icon: Search, end: true },
   { to: '/recent', label: 'Recent', icon: Clock, end: false },
-  { to: '/upload', label: 'Upload', icon: Upload, end: false },
-  { to: '/manage', label: 'Manage', icon: FolderCog, end: false },
-  { to: '/administration', label: 'Administration', icon: Settings2, end: false },
-] as const;
+  { to: '/upload', label: 'Upload', icon: Upload, end: false, canAccess: canUpload },
+  { to: '/manage', label: 'Manage', icon: FolderCog, end: false, canAccess: canAccessManage },
+  {
+    to: '/administration',
+    label: 'Administration',
+    icon: Settings2,
+    end: false,
+    canAccess: canAccessAdmin,
+  },
+];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
+
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) => !item.canAccess || item.canAccess(user),
+  );
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -71,7 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               aria-label="Primary navigation"
               className="hidden items-center gap-1 md:flex"
             >
-              {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+              {visibleNavItems.map(({ to, label, icon: Icon, end }) => (
                 <NavLink
                   key={to}
                   to={to}
@@ -136,7 +157,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="border-t border-border bg-bg px-4 py-3 md:hidden"
           >
             <nav aria-label="Mobile navigation" className="flex flex-col gap-1">
-              {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+              {visibleNavItems.map(({ to, label, icon: Icon, end }) => (
                 <NavLink
                   key={to}
                   to={to}

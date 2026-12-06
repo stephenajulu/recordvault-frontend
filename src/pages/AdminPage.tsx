@@ -31,13 +31,16 @@ import type {
   UserWriteRequest,
   WorkflowRequest,
 } from '../api/types';
+import { useAuth } from '../state/authStore';
+import {
+  canAccessAdminTab,
+  type AdminTab,
+} from '../utils/permissions';
 import { useTaxonomies } from '../hooks/useTaxonomies';
 import { MailPanel } from '../components/admin/MailPanel';
 import { SystemStatusPanel } from '../components/admin/SystemStatusPanel';
 import { UsersGroupsPanel } from '../components/admin/UsersGroupsPanel';
 import { WorkflowsPanel } from '../components/admin/WorkflowsPanel';
-
-type AdminTab = 'workflows' | 'mail' | 'access' | 'status';
 
 const ADMIN_TABS: Array<{ key: AdminTab; label: string }> = [
   { key: 'workflows', label: 'Workflows' },
@@ -47,55 +50,57 @@ const ADMIN_TABS: Array<{ key: AdminTab; label: string }> = [
 ];
 
 export function AdminPage() {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
+  const visibleTabs = ADMIN_TABS.filter((tab) => canAccessAdminTab(user, tab.key));
   const rawTab = searchParams.get('tab') as AdminTab | null;
-  const activeTab: AdminTab = ADMIN_TABS.some((t) => t.key === rawTab)
+  const activeTab: AdminTab = visibleTabs.some((t) => t.key === rawTab)
     ? (rawTab as AdminTab)
-    : 'workflows';
+    : (visibleTabs[0]?.key ?? 'workflows');
 
   const taxonomies = useTaxonomies();
 
   const workflowsQuery = useQuery({
     queryKey: ['admin', 'workflows'],
     queryFn: ({ signal }) => fetchWorkflows(signal),
-    enabled: activeTab === 'workflows',
+    enabled: activeTab === 'workflows' && canAccessAdminTab(user, 'workflows'),
   });
 
   const mailAccountsQuery = useQuery({
     queryKey: ['admin', 'mail_accounts'],
     queryFn: ({ signal }) => fetchMailAccounts(signal),
-    enabled: activeTab === 'mail',
+    enabled: activeTab === 'mail' && canAccessAdminTab(user, 'mail'),
   });
 
   const mailRulesQuery = useQuery({
     queryKey: ['admin', 'mail_rules'],
     queryFn: ({ signal }) => fetchMailRules(signal),
-    enabled: activeTab === 'mail',
+    enabled: activeTab === 'mail' && canAccessAdminTab(user, 'mail'),
   });
 
   const usersQuery = useQuery({
     queryKey: ['admin', 'users'],
     queryFn: ({ signal }) => fetchUsersAdmin(signal),
-    enabled: activeTab === 'access',
+    enabled: activeTab === 'access' && canAccessAdminTab(user, 'access'),
   });
 
   const groupsQuery = useQuery({
     queryKey: ['admin', 'groups'],
     queryFn: ({ signal }) => fetchGroupsAdmin(signal),
-    enabled: activeTab === 'access',
+    enabled: activeTab === 'access' && canAccessAdminTab(user, 'access'),
   });
 
   const statusQuery = useQuery({
     queryKey: ['admin', 'status'],
     queryFn: ({ signal }) => fetchSystemStatus(signal),
-    enabled: activeTab === 'status',
+    enabled: activeTab === 'status' && canAccessAdminTab(user, 'status'),
   });
 
   const statsQuery = useQuery({
     queryKey: ['admin', 'statistics'],
     queryFn: ({ signal }) => fetchSystemStatistics(signal),
-    enabled: activeTab === 'status',
+    enabled: activeTab === 'status' && canAccessAdminTab(user, 'status'),
   });
 
   const createWfMut = useMutation({
@@ -222,7 +227,7 @@ export function AdminPage() {
         aria-label="Administration sections"
         className="mb-6 flex overflow-x-auto border-b border-border"
       >
-        {ADMIN_TABS.map((tab) => {
+        {visibleTabs.map((tab) => {
           const selected = activeTab === tab.key;
           return (
             <button

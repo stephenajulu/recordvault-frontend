@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Download,
   FileText,
+  Printer,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -29,8 +30,8 @@ interface DocumentPreviewPaneProps {
 
 type PreviewState =
   | { kind: 'loading' }
-  | { kind: 'pdf'; pdfDoc: pdfjsLib.PDFDocumentProxy; numPages: number }
-  | { kind: 'image'; objectUrl: string }
+  | { kind: 'pdf'; pdfDoc: pdfjsLib.PDFDocumentProxy; numPages: number; blob: Blob }
+  | { kind: 'image'; objectUrl: string; blob: Blob }
   | { kind: 'thumb_fallback'; objectUrl: string; note: string }
   | { kind: 'error'; error: unknown };
 
@@ -46,9 +47,12 @@ export function DocumentPreviewPane({
   const [downloadingMode, setDownloadingMode] = useState<
     'archived' | 'original' | null
   >(null);
+  const [printing, setPrinting] = useState(false);
   const [downloadError, setDownloadError] = useState<unknown>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textLayerRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -81,13 +85,14 @@ export function DocumentPreviewPane({
             kind: 'pdf',
             pdfDoc: loadedPdf,
             numPages: loadedPdf.numPages,
+            blob,
           });
           return;
         }
 
         if (isImage) {
           createdObjectUrl = URL.createObjectURL(blob);
-          setState({ kind: 'image', objectUrl: createdObjectUrl });
+          setState({ kind: 'image', objectUrl: createdObjectUrl, blob });
           return;
         }
 
@@ -140,13 +145,16 @@ export function DocumentPreviewPane({
   useEffect(() => {
     if (state.kind !== 'pdf') return;
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const textLayerEl = textLayerRef.current;
+    const stageEl = stageRef.current;
+    if (!canvas || !textLayerEl || !stageEl) return;
 
     let cancelled = false;
     let renderTask: pdfjsLib.RenderTask | null = null;
+    let textLayerTask: pdfjsLib.TextLayer | null = null;
 
     async function renderPage() {
-      if (state.kind !== 'pdf' || !canvas) return;
+      if (state.kind !== 'pdf' || !canvas || !textLayerEl || !stageEl) return;
       try {
         const page = await state.pdfDoc.getPage(pageNumber);
         if (cancelled) return;
@@ -156,14 +164,33 @@ export function DocumentPreviewPane({
         const context = canvas.getContext('2d');
         if (!context) return;
 
+        const widthPx = Math.floor(viewport.width);
+        const heightPx = Math.floor(viewport.height);
+
         canvas.width = Math.floor(viewport.width * dpr);
         canvas.height = Math.floor(viewport.height * dpr);
-        canvas.style.width = `${Math.floor(viewport.width)}px`;
-        canvas.style.height = `${Math.floor(viewport.height)}px`;
+        canvas.style.width = `${widthPx}px`;
+        canvas.style.height = `${heightPx}px`;
+
+        stageEl.style.width = `${widthPx}px`;
+        stageEl.style.height = `${heightPx}px`;
+        stageEl.style.setProperty('--scale-factor', String(viewport.scale));
 
         context.setTransform(dpr, 0, 0, dpr, 0, 0);
         renderTask = page.render({ canvasContext: context, viewport });
         await renderTask.promise;
+        if (cancelled) return;
+
+        textLayerEl.replaceChildren();
+        const textContent = await page.getTextContent();
+        if (cancelled) return;
+
+        textLayerTask = new pdfjsLib.TextLayer({
+          textContentSource: textContent,
+          container: textLayerEl,
+          viewport,
+        });
+        await textLayerTask.render();
       } catch {
         // Ignore cancelled render tasks when rapidly changing zoom/page.
       }
@@ -174,8 +201,78 @@ export function DocumentPreviewPane({
     return () => {
       cancelled = true;
       renderTask?.cancel();
+      textLayerTask?.cancel();
     };
   }, [state, pageNumber, scale]);
+
+  useEffect(() => {
+    if (state.kind !== 'pdf') return;
+    const totalPages = state.numPages;
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setPageNumber((p) => Math.max(1, p - 1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setPageNumber((p) => Math.min(totalPages, p + 1));
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        setScale((s) => Math.min(2.5, Number((s + 0.15).toFixed(2))));
+      } else if (e.key === '-') {
+        e.preventDefault();
+        setScale((s) => Math.max(0.6, Number((s - 0.15).toFixed(2))));
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [state]);
+
+  function handlePrint() {
+    if (state.kind !== 'pdf' && state.kind !== 'image') return;
+    setPrinting(true);
+    const url = URL.createObjectURL(state.blob);
+    const frame = document.createElement('iframe');
+    frame.style.position = 'fixed';
+    frame.style.right = '0';
+    frame.style.bottom = '0';
+    frame.style.width = '0';
+    frame.style.height = '0';
+    frame.style.border = '0';
+    frame.src = url;
+
+    const cleanup = () => {
+      setPrinting(false);
+      setTimeout(() => {
+        frame.remove();
+        URL.revokeObjectURL(url);
+      }, 60_000);
+    };
+
+    frame.onload = () => {
+      try {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+      } finally {
+        cleanup();
+      }
+    };
+    frame.onerror = cleanup;
+    document.body.appendChild(frame);
+  }
 
   async function handleDownload(original: boolean) {
     setDownloadingMode(original ? 'original' : 'archived');
@@ -271,6 +368,19 @@ export function DocumentPreviewPane({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {state.kind === 'pdf' || state.kind === 'image' ? (
+            <button
+              type="button"
+              disabled={printing}
+              onClick={handlePrint}
+              aria-label="Print document"
+              title="Print document"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-sm border border-border bg-surface-elevated px-3 text-xs font-medium text-fg hover:bg-bg disabled:opacity-50"
+            >
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Print</span>
+            </button>
+          ) : null}
           <button
             type="button"
             disabled={downloadingMode !== null}
@@ -317,11 +427,17 @@ export function DocumentPreviewPane({
             />
           </div>
         ) : state.kind === 'pdf' ? (
-          <canvas
-            ref={canvasRef}
-            aria-label={`Preview of ${title}, page ${pageNumber}`}
-            className="rounded-sm border border-border bg-white"
-          />
+          <div
+            ref={stageRef}
+            className="rv-pdf-stage rounded-sm border border-border bg-white shadow-sm"
+          >
+            <canvas
+              ref={canvasRef}
+              aria-label={`Preview of ${title}, page ${pageNumber}`}
+              className="block"
+            />
+            <div ref={textLayerRef} className="textLayer" />
+          </div>
         ) : state.kind === 'image' ? (
           <img
             src={state.objectUrl}
