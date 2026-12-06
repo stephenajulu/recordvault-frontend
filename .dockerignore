@@ -1,0 +1,10 @@
+node_modules
+dist
+.git
+.agent
+.agents
+.env
+.env.*
+*.tsbuildinfo
+*.sqlite
+.aether_fast_cache.json

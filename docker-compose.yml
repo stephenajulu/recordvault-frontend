@@ -1,0 +1,81 @@
+services:
+  recordvault-frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:80"
+    environment:
+      # Point to internal paperless service below, or an external/host Paperless-ngx URL
+      PAPERLESS_API_URL: ${PAPERLESS_API_URL:-http://paperless:8000}
+      APP_NAME: ${APP_NAME:-RecordVault Kenya}
+      APP_TAGLINE: ${APP_TAGLINE:-Your Records. Instantly Searchable.}
+      BRAND_PRIMARY_HEX: ${BRAND_PRIMARY_HEX:-#1D4ED8}
+      BRAND_PRIMARY_HOVER_HEX: ${BRAND_PRIMARY_HOVER_HEX:-}
+      LOGO_URL: ${LOGO_URL:-/images/logo.png}
+      REF_CUSTOM_FIELD: ${REF_CUSTOM_FIELD:-Reference ID}
+      API_VERSION: ${API_VERSION:-10}
+    depends_on:
+      - paperless
+    restart: unless-stopped
+
+  # Optional isolated single-tenant Paperless-ngx backend stack
+  paperless:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    depends_on:
+      - db
+      - broker
+      - gotenberg
+      - tika
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBNAME: paperless
+      PAPERLESS_DBUSER: paperless
+      PAPERLESS_DBPASS: ${PAPERLESS_DBPASS:-change-me-in-production}
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY:-change-me-to-a-long-random-secret}
+      PAPERLESS_OCR_LANGUAGE: eng
+      PAPERLESS_AUDIT_LOG_ENABLED: "true"
+      PAPERLESS_TIME_ZONE: Africa/Nairobi
+      PAPERLESS_TIKA_ENABLED: "1"
+      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
+    volumes:
+      - paperless_data:/usr/src/paperless/data
+      - paperless_media:/usr/src/paperless/media
+      - paperless_export:/usr/src/paperless/export
+      - paperless_consume:/usr/src/paperless/consume
+    restart: unless-stopped
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+      - "--chromium-allow-list=file:///tmp/.*"
+    restart: unless-stopped
+
+  tika:
+    image: apache/tika:latest
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${PAPERLESS_DBPASS:-change-me-in-production}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  broker:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+volumes:
+  paperless_data:
+  paperless_media:
+  paperless_export:
+  paperless_consume:
+  pg_data:

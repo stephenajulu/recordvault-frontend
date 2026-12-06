@@ -1,0 +1,68 @@
+server {
+    listen 80;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Allow large multi-page PDF/document uploads
+    client_max_body_size 100M;
+
+    # Security headers
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "same-origin" always;
+
+    # Block raw Django / Paperless admin, auth, and API schema routes
+    location ~ ^/(admin|accounts|static/admin|api/schema|api/docs)(/|$) {
+        return 404;
+    }
+
+    # Structured JSON HTTP read-access audit log for document reads, previews, downloads & ZIP exports
+    location ~ ^/api/documents/([0-9]+/(preview|download|thumb)|bulk_download)/?$ {
+        access_log /var/log/nginx/audit.log rv_audit_json;
+        access_log /dev/stdout rv_audit_json;
+
+        proxy_pass ${PAPERLESS_API_URL};
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Cookie "";
+        proxy_hide_header Set-Cookie;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
+
+    # Proxy API requests to upstream Paperless-ngx service (stateless Token auth only)
+    location /api/ {
+        proxy_pass ${PAPERLESS_API_URL};
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Cookie "";
+        proxy_hide_header Set-Cookie;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
+
+    # Never cache runtime tenant configuration
+    location = /config.js {
+        add_header Cache-Control "no-store, must-revalidate" always;
+        try_files $uri =404;
+    }
+
+    # Long-term cache for fingerprinted assets and self-hosted fonts
+    location ~* ^/(assets|fonts)/ {
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # SPA client-side routing fallback
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

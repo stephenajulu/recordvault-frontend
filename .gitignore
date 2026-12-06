@@ -1,0 +1,21 @@
+# Dependencies & build
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local env
+.env
+.env.local
+.env.*.local
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Aether local artifacts
+.agent/
+.agents/
+.aether_fast_cache.json
+swarm_knowledge_graph.sqlite
